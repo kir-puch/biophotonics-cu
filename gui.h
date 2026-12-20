@@ -229,7 +229,7 @@ void drawConfigPage() {
   mainC->print("SETTINGS");
 
   char buf[24];
-  const int top = 36, rowH = 24;
+  const int top = 34, rowH = 22;
   for (int i = 0; i < S_COUNT; i++) {
     const Setting &s = settings[i];
     int y = top + i * rowH;

@@ -159,7 +159,7 @@ void ecgSampleLoop(bool withPpg) {
   EcgSample s;
   s.t = micros();
   s.v = analogRead(ECG_PIN);
-  s.leadsOff = USE_LEADS_OFF && (digitalRead(LO_PLUS) == HIGH || digitalRead(LO_MINUS) == HIGH);
+  s.leadsOff = digitalRead(LO_PLUS) == HIGH || digitalRead(LO_MINUS) == HIGH;   // raw; core 0 filters it
   queue_try_add(&ecgQueue, &s);
   readPotIfDue();
   expanderService();                                   // ~0.1 ms, well inside the 4 ms tick

@@ -32,7 +32,7 @@ int nearestIndex(const float *v, int n, float def) {
 }
 #define LIST(v) v, (int)(sizeof(v) / sizeof(v[0]))
 
-enum { S_NOTCH, S_MAINS, S_HP, S_LP, S_INVERT, S_THRESH, S_AVG, S_LED, S_BEEP, S_COUNT };
+enum { S_NOTCH, S_MAINS, S_HP, S_LP, S_INVERT, S_THRESH, S_AVG, S_LED, S_BEEP, S_LEADS, S_COUNT };
 
 Setting settings[S_COUNT] = {
   {"NOTCH",     "",       LIST(V_OFF_ON), nearestIndex(LIST(V_OFF_ON), ECG_NOTCH_ENABLED),   true},
@@ -44,6 +44,7 @@ Setting settings[S_COUNT] = {
   {"BPM AVG",   " beats", LIST(V_AVG),    nearestIndex(LIST(V_AVG),    BPM_WINDOW_BEATS),    false},
   {"BEAT LED",  "",       LIST(V_OFF_ON), 1,                                                 true},
   {"BEEP",      "",       LIST(V_OFF_ON), BEEP_DEFAULT ? 1 : 0,                              true},
+  {"LEADS",     "",       LIST(V_OFF_ON), USE_LEADS_OFF ? 1 : 0,                             true},
 };
 
 float cfg(int id) { return settings[id].get(); }

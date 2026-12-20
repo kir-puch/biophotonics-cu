@@ -17,7 +17,9 @@ constexpr bool  ECG_NOTCH_ENABLED    = true;
 constexpr float MAINS_HZ             = 50.0f;   // mains hum frequency (50 Hz; 60 in the Americas)
 constexpr float NOTCH_Q              = 10.0f;   // notch sharpness: higher = narrower
 constexpr bool  ECG_INVERT           = false;   // set true if the R spikes point down
-constexpr bool  USE_LEADS_OFF        = false;   // false: ignore the electrode-off pins (held/dry contacts)
+constexpr bool  USE_LEADS_OFF        = true;    // start value of the LEADS setting (electrode-off detection)
+constexpr int   LEADS_OFF_MS         = 150;     // LO pin must stay high this long before "electrode off"
+constexpr int   LEADS_ON_MS          = 500;     // ...and low this long before measuring resumes
 constexpr float QRS_LOW_HZ           = 5.0f;    // band used only for beat detection
 constexpr float QRS_HIGH_HZ          = 15.0f;
 constexpr float QRS_WINDOW_S         = 0.15f;   // energy averaging window (~ width of a heartbeat spike)

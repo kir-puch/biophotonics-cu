@@ -9,9 +9,18 @@ void processEcg(bool &newBeat, bool both) {
   while (queue_try_remove(&ecgQueue, &e)) {
     lastEcgDataMs = millis();
     lastEcgRaw = e.v;
-    lastLeadsOff = e.leadsOff;
     ecgNowUs = e.t;
-    if (e.leadsOff) { ecgReset(); continue; }      // electrode off: start over when it's back
+    // electrode-off filter: a short flicker on LO+/LO- (dry or held contacts) is ignored
+    static uint32_t loSinceUs = 0;
+    static bool loPrev = false;
+    if (e.leadsOff != loPrev) { loPrev = e.leadsOff; loSinceUs = e.t; }
+    uint32_t loHeldMs = (e.t - loSinceUs) / 1000;
+    bool off = lastLeadsOff;
+    if (!cfgOn(S_LEADS))                          off = false;
+    else if (loPrev && loHeldMs >= LEADS_OFF_MS)  off = true;
+    else if (!loPrev && loHeldMs >= LEADS_ON_MS)  off = false;
+    lastLeadsOff = off;
+    if (off) { ecgReset(); continue; }             // electrode off: start over when it's back
 
     float disp, mwi;
     ecgProc.process(e.v, disp, mwi);

@@ -12,6 +12,7 @@
 //    dsp.h      filters, rolling median, heart-rate tracker
 //    ppg.h      MAX30102 (PPG) processing
 //    ecg.h      AD8232 (ECG) processing
+//    combined.h ECG + PPG mode: pulse transit time
 //    status.h   UI state and status logic
 //    gui.h      all drawing
 //    input.h    sensor switch, page buttons, encoder, buzzer
@@ -33,6 +34,7 @@
 #include "dsp.h"
 #include "ppg.h"
 #include "ecg.h"
+#include "combined.h"
 #include "status.h"
 #include "gui.h"
 #include "input.h"

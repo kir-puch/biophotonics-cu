@@ -3,6 +3,54 @@
 //  CORE 0: processing + UI
 // =====================================================================
 
+// ---------- sample processing ----------
+void processEcg(bool &newBeat, bool both) {
+  EcgSample e;
+  while (queue_try_remove(&ecgQueue, &e)) {
+    lastEcgDataMs = millis();
+    lastEcgRaw = e.v;
+    lastLeadsOff = e.leadsOff;
+    ecgNowUs = e.t;
+    if (e.leadsOff) { ecgReset(); continue; }      // electrode off: start over when it's back
+
+    float disp, mwi;
+    ecgProc.process(e.v, disp, mwi);
+    if (cfgOn(S_INVERT)) disp = -disp;
+    pushEcg(disp);
+    int r = ecgOnSample(mwi);
+    if (r >= 0) {
+      ecgPeak[r] = true;
+      lastBeatMs = millis();
+      newBeat = true;
+      if (both) pttAddR(e.t - (uint32_t)((int)ecgFilled - 1 - r) * ECG_PERIOD_US);
+    }
+    Serial.printf("ecg:%.1f\n", disp);
+  }
+}
+
+// primary = this sensor drives the LED/beep/heart (PPG mode); in combined mode the ECG does
+void processPpg(bool &newBeat, bool both) {
+  Sample s;
+  while (queue_try_remove(&sampleQueue, &s)) {
+    lastSample = s;
+    lastPpgDataMs = millis();
+    bool bad = s.ir < FINGER_THRESHOLD || s.ir >= SATURATED || s.red >= SATURATED;
+    if (bad || s.ledChanged) ppgReset();
+    if (bad) continue;
+    float yi = irCh.process(s.ir);
+    float yr = redCh.process(s.red);
+    pushHistory(yi, yr);
+    int mark = ppgOnSample(yi, yr);
+    if (mark >= 0) {
+      int idx = (int)filled - 1 - mark;
+      if (idx >= 0) peakHist[idx] = true;
+      lastPpgBeatMs = millis();
+      if (both) pttAddPeak(s.t - (uint32_t)mark * PPG_PERIOD_US);
+      else { lastBeatMs = millis(); newBeat = true; }
+    }
+  }
+}
+
 void setup() {
   queue_init(&sampleQueue, sizeof(Sample), 64);
   queue_init(&ecgQueue, sizeof(EcgSample), 128);     // ~0.5 s of ECG
@@ -61,7 +109,7 @@ void loop() {
   }
   if (!wasOn) {                                    // just switched back on
     wasOn = true;
-    ecgReset(); ppgReset();                        // start measuring fresh
+    ecgReset(); ppgReset(); pttReset();            // start measuring fresh
     digitalWrite(TFT_BL, HIGH);
     mainDirty = sideDirty = barDirty = cornerDirty = true;
   }
@@ -83,8 +131,8 @@ void loop() {
     EcgSample e; Sample s;
     while (queue_try_remove(&ecgQueue, &e)) { }
     while (queue_try_remove(&sampleQueue, &s)) { }
-    ecgReset(); ppgReset();
-    lastDataMs = millis();
+    ecgReset(); ppgReset(); pttReset();
+    lastEcgDataMs = lastPpgDataMs = millis();
     mainDirty = sideDirty = true;
   }
   if (pollPageButtons()) mainDirty = barDirty = true;
@@ -93,42 +141,10 @@ void loop() {
 
   // 3. process samples
   bool newBeat = false;
-  if (sensorMode == MODE_ECG) {
-    EcgSample e;
-    while (queue_try_remove(&ecgQueue, &e)) {
-      lastDataMs = millis();
-      lastEcgRaw = e.v;
-      lastLeadsOff = e.leadsOff;
-      if (e.leadsOff) { ecgReset(); continue; }    // electrode off: start over when it's back
-
-      float disp, mwi;
-      ecgProc.process(e.v, disp, mwi);
-      if (cfgOn(S_INVERT)) disp = -disp;
-      pushEcg(disp);
-      int r = ecgOnSample(mwi);
-      if (r >= 0) { ecgPeak[r] = true; lastBeatMs = millis(); newBeat = true; }
-      Serial.printf("ecg:%.1f\n", disp);
-    }
-  } else {
-    Sample s;
-    while (queue_try_remove(&sampleQueue, &s)) {
-      lastSample = s;
-      lastDataMs = millis();
-      bool bad = s.ir < FINGER_THRESHOLD || s.ir >= SATURATED || s.red >= SATURATED;
-      if (bad || s.ledChanged) ppgReset();
-      if (bad) continue;
-      float yi = irCh.process(s.ir);
-      float yr = redCh.process(s.red);
-      pushHistory(yi, yr);
-      int mark = ppgOnSample(yi, yr);
-      if (mark >= 0) {
-        int idx = (int)filled - 1 - mark;
-        if (idx >= 0) peakHist[idx] = true;
-        lastBeatMs = millis();
-        newBeat = true;
-      }
-    }
-  }
+  bool both = sensorMode == MODE_BOTH;
+  if (sensorMode != MODE_PPG) processEcg(newBeat, both);
+  if (sensorMode != MODE_ECG) processPpg(newBeat, both);
+  if (both) pttService();
 
   int st = currentStatus();
   static int lastSt = -1;

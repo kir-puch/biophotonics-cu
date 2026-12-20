@@ -30,6 +30,50 @@ void valueLine(int y, uint16_t color, const char *text, const char *note) {
 
 // ---------- pages (main area) ----------
 
+// combined mode: the two sensors side by side
+void statLine(int y, uint16_t color, const char *text, const char *note) {
+  mainC->setTextSize(3);
+  mainC->setTextColor(color);
+  mainC->setCursor(150, y);
+  mainC->print(text);
+  if (note) {
+    mainC->setTextSize(1);
+    mainC->setTextColor(colDim());
+    mainC->setCursor(152, y + 26);
+    mainC->print(note);
+  }
+}
+
+void drawStatsBoth() {
+  int se = ecgStatus(), sp = ppgStatus();
+  bool eOk = se == ST_OK, pOk = sp == ST_OK;
+  char buf[24];
+
+  if (eOk) snprintf(buf, sizeof(buf), "ECG %3.0f", ecgRate.bpm); else snprintf(buf, sizeof(buf), "ECG  --");
+  statLine(10, ui(60, 220, 60), buf, "from the ECG R spikes, bpm");
+  if (pOk) snprintf(buf, sizeof(buf), "PPG %3.0f", ppgRate.bpm); else snprintf(buf, sizeof(buf), "PPG  --");
+  statLine(52, colRed(), buf, "from the finger pulse, bpm");
+  if (eOk && pOk) snprintf(buf, sizeof(buf), "DIFF %+.0f", ppgRate.bpm - ecgRate.bpm); else snprintf(buf, sizeof(buf), "DIFF --");
+  statLine(94, colLine(), buf, "PPG minus ECG, bpm");
+  if (pOk && SHOW_SPO2) {
+    float spo2 = constrain(SPO2_A - SPO2_B * rWin.median(), 0.0f, 100.0f);
+    snprintf(buf, sizeof(buf), "SPO2 %2.0f", spo2);
+  } else snprintf(buf, sizeof(buf), "SPO2 --");
+  statLine(136, colGreen(), buf, "uncalibrated");
+  if (eOk && pOk && pttWin.count >= MIN_BEATS_TO_SHOW) snprintf(buf, sizeof(buf), "PTT %.0fms", pttWin.median());
+  else snprintf(buf, sizeof(buf), "PTT --");
+  statLine(178, colBlue(), buf, "R spike to finger pulse peak");
+
+  // per-sensor status
+  mainC->setTextSize(2);
+  mainC->setTextColor(statusColor(se));
+  mainC->setCursor(150, 222);
+  mainC->print("ECG: "); mainC->print(STATUS_SHORT[se]);
+  mainC->setTextColor(statusColor(sp));
+  mainC->setCursor(150, 246);
+  mainC->print("PPG: "); mainC->print(STATUS_SHORT[sp]);
+}
+
 void drawStatsPage(int st) {
   mainC->fillScreen(RGB565_BLACK);
 
@@ -49,6 +93,12 @@ void drawStatsPage(int st) {
 
   bool ok = st == ST_OK;
   char buf[24];
+
+  if (sensorMode == MODE_BOTH) {
+    drawStatsBoth();
+    mainC->flush();
+    return;
+  }
 
   if (sensorMode == MODE_ECG) {
     if (ok) snprintf(buf, sizeof(buf), "BPM %3.0f", ecgRate.bpm); else snprintf(buf, sizeof(buf), "BPM  --");
@@ -79,19 +129,25 @@ void drawStatsPage(int st) {
   mainC->flush();
 }
 
-// PPG lane trace, scaled to the actual min/max so peaks and markers stay inside the lane
-void drawTrace(const std::array<float, HIST> &h, int laneTop, uint16_t color, bool peaks) {
+// PPG trace in a lane, scaled to the actual min/max so peaks and markers stay inside the lane.
+// nShow = how many of the newest samples to show (fewer = same time span as the ECG window)
+void drawTrace(const std::array<float, HIST> &h, int laneTop, int laneH, uint16_t color, bool peaks, int nShow = HIST) {
   if (filled < 2) return;
-  float lo = h[0], hi = h[0];
-  for (size_t i = 1; i < filled; i++) { lo = min(lo, h[i]); hi = max(hi, h[i]); }
+  int n = min((int)filled, nShow);
+  int first = (int)filled - n;
+  float lo = h[first], hi = h[first];
+  for (int i = first + 1; i < (int)filled; i++) { lo = min(lo, h[i]); hi = max(hi, h[i]); }
   float range = max(hi - lo, MIN_TRACE_RANGE);
   float mid = (hi + lo) / 2;
   auto yOf = [&](float v) {
-    int y = laneTop + LANE_H / 2 - (int)((v - mid) / range * (LANE_H - 16));
-    return constrain(y, laneTop + 2, laneTop + LANE_H - 3);
+    int y = laneTop + laneH / 2 - (int)((v - mid) / range * (laneH - 16));
+    return constrain(y, laneTop + 2, laneTop + laneH - 3);
   };
-  for (size_t i = 1; i < filled; i++) {
-    int x0 = (i - 1) * (MAIN_W - 1) / (HIST - 1), x1 = i * (MAIN_W - 1) / (HIST - 1);
+  // newest sample at the right edge, like the ECG trace
+  int offset = nShow - n;
+  auto xOf = [&](int i) { return (i - first + offset) * (MAIN_W - 1) / (nShow - 1); };
+  for (int i = first + 1; i < (int)filled; i++) {
+    int x0 = xOf(i - 1), x1 = xOf(i);
     int y0 = yOf(h[i - 1]), y1 = yOf(h[i]);
     mainC->drawLine(x0, y0, x1, y1, color);
     mainC->drawLine(x0, y0 + 1, x1, y1 + 1, color);
@@ -99,15 +155,15 @@ void drawTrace(const std::array<float, HIST> &h, int laneTop, uint16_t color, bo
   }
 }
 
-void drawEcgTrace() {
+void drawEcgTrace(int top, int h) {
   if (ecgFilled < 2) return;
   float lo = ecgHist[0], hi = ecgHist[0];
   for (size_t i = 1; i < ecgFilled; i++) { lo = min(lo, ecgHist[i]); hi = max(hi, ecgHist[i]); }
   float range = max(hi - lo, ECG_MIN_RANGE);
   float mid = (hi + lo) / 2;
   auto yOf = [&](float v) {
-    int y = MAIN_H / 2 - (int)((v - mid) / range * (MAIN_H - 40));
-    return constrain(y, 2, MAIN_H - 3);
+    int y = top + h / 2 - (int)((v - mid) / range * (h - 40));
+    return constrain(y, top + 2, top + h - 3);
   };
   uint16_t c = ui(60, 220, 60);
   for (size_t i = 1; i < ecgFilled; i++) {
@@ -124,26 +180,43 @@ void drawEcgTrace() {
     }
 }
 
+void laneLabel(int x, int y, uint16_t c, const char *text) {
+  mainC->setTextSize(2);
+  mainC->setTextColor(c);
+  mainC->setCursor(x, y);
+  mainC->print(text);
+}
+
+void laneStatus(int x, int y, int st) {
+  if (st == ST_OK || st == ST_MEAS) return;
+  mainC->setTextSize(2);
+  mainC->setTextColor(statusColor(st));
+  mainC->setCursor(x, y);
+  mainC->print(STATUS_LONG[st]);
+}
+
 void drawGraphPage(int st) {
   mainC->fillScreen(RGB565_BLACK);
-  mainC->setTextSize(2);
   if (sensorMode == MODE_ECG) {
-    mainC->setTextColor(ui(60, 220, 60));
-    mainC->setCursor(6, 6);
-    mainC->print("ECG");
-    drawEcgTrace();
-  } else {
+    drawEcgTrace(0, MAIN_H);
+    laneLabel(6, 6, ui(60, 220, 60), "ECG");
+    laneStatus(60, 6, st);
+  } else if (sensorMode == MODE_PPG) {
     mainC->drawFastHLine(0, LANE_H, MAIN_W, ui(0, 70, 0));
-    mainC->setTextColor(ui(200, 0, 0));   mainC->setCursor(6, 6);          mainC->print("IR");
-    mainC->setTextColor(ui(255, 60, 60)); mainC->setCursor(6, LANE_H + 6); mainC->print("RED");
-    drawTrace(irHist,  0,      ui(200, 0, 0),   true);
-    drawTrace(redHist, LANE_H, ui(255, 60, 60), false);
-  }
-  if (st != ST_OK && st != ST_MEAS) {
-    mainC->setTextColor(statusColor(st));
-    mainC->setTextSize(2);
-    mainC->setCursor(60, 6);
-    mainC->print(STATUS_LONG[st]);
+    drawTrace(irHist,  0,      LANE_H, ui(200, 0, 0),   true);
+    drawTrace(redHist, LANE_H, LANE_H, ui(255, 60, 60), false);
+    laneLabel(6, 6, ui(200, 0, 0), "IR");
+    laneLabel(6, LANE_H + 6, ui(255, 60, 60), "RED");
+    laneStatus(60, 6, st);
+  } else {
+    // combined: same time span in both lanes, newest at the right edge
+    mainC->drawFastHLine(0, LANE_H, MAIN_W, ui(0, 70, 0));
+    drawEcgTrace(0, LANE_H);
+    drawTrace(irHist, LANE_H, LANE_H, ui(200, 0, 0), true, BOTH_PPG_SHOW);
+    laneLabel(6, 6, ui(60, 220, 60), "ECG");
+    laneLabel(6, LANE_H + 6, ui(200, 0, 0), "PPG");
+    laneStatus(60, 6, ecgStatus());
+    laneStatus(60, LANE_H + 6, ppgStatus());
   }
   mainC->flush();
 }
@@ -189,27 +262,41 @@ void drawSide(int st) {
   sideC->setTextColor(colLine());
   centerText(sideC, "SENSOR", 0, SIDE_W, 12, 2);
 
-  const char *modes[2] = {"PPG", "ECG"};
-  for (int i = 0; i < 2; i++) {
-    int y = 40 + i * 44;
+  const char *modes[3] = {"PPG", "ECG", "BOTH"};
+  for (int i = 0; i < 3; i++) {
+    int y = 36 + i * 36;
     if (i == sensorMode) {
-      sideC->fillRoundRect(10, y, SIDE_W - 20, 36, 6, colGreen());
+      sideC->fillRoundRect(10, y, SIDE_W - 20, 30, 6, colGreen());
       sideC->setTextColor(RGB565_BLACK);
     } else {
-      sideC->drawRoundRect(10, y, SIDE_W - 20, 36, 6, colDim());
+      sideC->drawRoundRect(10, y, SIDE_W - 20, 30, 6, colDim());
       sideC->setTextColor(colDim());
     }
-    centerText(sideC, modes[i], 0, SIDE_W, y + 8, 3);
+    centerText(sideC, modes[i], 0, SIDE_W, y + 8, 2);
   }
 
-  sideC->drawFastHLine(10, 140, SIDE_W - 20, colDim());
+  sideC->drawFastHLine(10, 146, SIDE_W - 20, colDim());
   sideC->setTextColor(colLine());
-  centerText(sideC, "STATUS", 0, SIDE_W, 155, 2);
-  sideC->fillCircle(18, 191, 6, statusColor(st));
-  sideC->setTextColor(statusColor(st));
-  sideC->setTextSize(2);
-  sideC->setCursor(30, 184);
-  sideC->print(STATUS_SHORT[st]);
+  centerText(sideC, "STATUS", 0, SIDE_W, 158, 2);
+  auto statusRow = [&](int y, int s, const char *label) {
+    if (label) {
+      sideC->setTextSize(1);
+      sideC->setTextColor(colDim());
+      sideC->setCursor(12, y - 12);
+      sideC->print(label);
+    }
+    sideC->fillCircle(18, y + 7, 6, statusColor(s));
+    sideC->setTextColor(statusColor(s));
+    sideC->setTextSize(2);
+    sideC->setCursor(30, y);
+    sideC->print(STATUS_SHORT[s]);
+  };
+  if (sensorMode == MODE_BOTH) {
+    statusRow(198, ecgStatus(), "ECG");
+    statusRow(240, ppgStatus(), "PPG");
+  } else {
+    statusRow(186, st, nullptr);
+  }
   sideC->flush();
 }
 

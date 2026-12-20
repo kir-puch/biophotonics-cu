@@ -3,13 +3,12 @@
 //  SHARED BETWEEN CORES, DISPLAY OBJECTS, COLOURS
 // =====================================================================
 
-struct Sample    { uint32_t red, ir; bool ledChanged; };   // PPG
-struct EcgSample { uint16_t v; bool leadsOff; };            // ECG
+struct Sample    { uint32_t red, ir; bool ledChanged; uint32_t t; };   // PPG, t = micros() when read
+struct EcgSample { uint16_t v; bool leadsOff; uint32_t t; };            // ECG, t = micros() when read
 
 queue_t sampleQueue;
 queue_t ecgQueue;
 volatile bool queueReady  = false;
-volatile bool sensorReady = false;
 volatile uint8_t ampIr  = LED_START_CURRENT;
 volatile uint8_t ampRed = LED_START_CURRENT;
 volatile uint16_t potRaw = 0;          // pot reading, taken on core 1 (one ADC, one core)

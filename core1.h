@@ -118,33 +118,15 @@ bool adjust(volatile uint8_t &amp, uint32_t avg) {
   return false;
 }
 
-// ---------- sampling loops ----------
-void ecgSampleLoop() {
-  static uint32_t next = micros();
-  while ((int32_t)(micros() - next) < 0) { }          // wait for the next 4 ms tick
-  next += ECG_PERIOD_US;
-  if ((int32_t)(micros() - next) > (int32_t)(10 * ECG_PERIOD_US)) next = micros();  // far behind: resync
-
-  EcgSample s;
-  s.v = analogRead(ECG_PIN);
-  s.leadsOff = USE_LEADS_OFF && (digitalRead(LO_PLUS) == HIGH || digitalRead(LO_MINUS) == HIGH);
-  queue_try_add(&ecgQueue, &s);
-  readPotIfDue();
-  expanderService();                                   // ~0.1 ms, well inside the 4 ms tick
-}
-
-void ppgSampleLoop() {
+// read whatever the MAX30102 has ready (one or two samples per call at 100 Hz)
+void ppgPoll() {
   static uint32_t sumIr = 0, sumRed = 0;
   static int count = 0;
   static bool changed = false;
 
-  readPotIfDue();
-  expanderService();
-  if (!maxRunning) { delay(1); return; }
-
   sensor.check();
   while (sensor.available()) {
-    Sample s = { sensor.getFIFORed(), sensor.getFIFOIR(), changed };
+    Sample s = { sensor.getFIFORed(), sensor.getFIFOIR(), changed, micros() };
     changed = false;
     lastMaxSampleMs = millis();
     queue_try_add(&sampleQueue, &s);
@@ -167,6 +149,30 @@ void ppgSampleLoop() {
   }
 }
 
+// ---------- sampling loops ----------
+void ecgSampleLoop(bool withPpg) {
+  static uint32_t next = micros();
+  while ((int32_t)(micros() - next) < 0) { }          // wait for the next 4 ms tick
+  next += ECG_PERIOD_US;
+  if ((int32_t)(micros() - next) > (int32_t)(10 * ECG_PERIOD_US)) next = micros();  // far behind: resync
+
+  EcgSample s;
+  s.t = micros();
+  s.v = analogRead(ECG_PIN);
+  s.leadsOff = USE_LEADS_OFF && (digitalRead(LO_PLUS) == HIGH || digitalRead(LO_MINUS) == HIGH);
+  queue_try_add(&ecgQueue, &s);
+  readPotIfDue();
+  expanderService();                                   // ~0.1 ms, well inside the 4 ms tick
+  if (withPpg && maxRunning) ppgPoll();                // combined mode: MAX30102 between ECG ticks
+}
+
+void ppgSampleLoop() {
+  readPotIfDue();
+  expanderService();
+  if (!maxRunning) { delay(1); return; }
+  ppgPoll();
+}
+
 void setup1() {
   while (!queueReady) delay(1);
   analogReadResolution(12);
@@ -183,8 +189,7 @@ void setup1() {
 
 void loop1() {
   int mode = sensorMode;
-  maxService(mode == MODE_PPG && deviceOn);
-  sensorReady = (mode == MODE_ECG) ? true : (bool)maxRunning;
-  if (mode == MODE_ECG) ecgSampleLoop();
-  else                  ppgSampleLoop();
+  maxService((mode == MODE_PPG || mode == MODE_BOTH) && deviceOn);
+  if (mode == MODE_PPG) ppgSampleLoop();
+  else                  ecgSampleLoop(mode == MODE_BOTH);
 }

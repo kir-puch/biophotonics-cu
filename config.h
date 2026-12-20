@@ -6,7 +6,7 @@
 // =====================================================================
 
 // --- mode ---
-constexpr int MODE_PPG = 0, MODE_ECG = 1;
+constexpr int MODE_PPG = 0, MODE_ECG = 1, MODE_BOTH = 2;   // BOTH = ECG and PPG at the same time
 constexpr int DEFAULT_MODE = MODE_ECG;
 
 // --- ECG (AD8232) ---
@@ -76,6 +76,11 @@ constexpr float SEARCHBACK_FRACTION    = 0.25f;
 constexpr float PROM_SMOOTHING         = 0.2f;
 constexpr float PROM_HALF_LIFE_S       = 3.0f;
 
+// --- combined mode: pulse transit time (R spike -> pulse peak at the finger) ---
+constexpr float PTT_MIN_MS = 80;     // pairs outside this range are ignored
+constexpr float PTT_MAX_MS = 600;
+constexpr int   PTT_WINDOW = 8;      // shown value = median of this many beats
+
 // --- shared rhythm / averaging ---
 constexpr float RHYTHM_TOLERANCE  = 0.25f; // predicted beat window = expected interval +-25%
 constexpr int   BPM_WINDOW_BEATS  = 8;     // BPM = median of this many recent intervals (max 16)
@@ -103,8 +108,8 @@ constexpr int   MIN_BRIGHTNESS   = 40;
 constexpr int   BEAT_FLASH_MS    = 150;    // heart dot on the STATS page
 
 // --- controls ---
-constexpr int SENSOR_SWITCH[3] = {6, 7, 8};             // rotary switch positions (centre pin to GND)
-constexpr int SWITCH_MODES[3]  = {MODE_ECG, MODE_PPG, MODE_ECG};  // what each position selects (3rd = spare, for OPT101 later)
+constexpr int SENSOR_SWITCH[3] = {7, 6, 8};             // rotary switch positions (centre pin to GND)
+constexpr int SWITCH_MODES[3]  = {MODE_ECG, MODE_PPG, MODE_BOTH};  // what each position selects
 constexpr int DEBOUNCE_MS    = 30;
 constexpr int PAGE_BTN[3]    = {16, 17, 18};  // green buttons STATS / GRAPH / CONFIG on the Pico (other side to GND)
 constexpr int TOGGLE_PIN     = 2;          // red latching button = enable (pressed = on)
@@ -145,6 +150,8 @@ constexpr int ECG_R_SEARCH     = (int)(ECG_R_SEARCH_S * ECG_FS);
 constexpr int SPIKE_SIDE       = (int)(SPIKE_SIDE_S * ECG_FS);
 constexpr int ECG_LEARN_N      = (int)(ECG_LEARN_S * ECG_FS);
 constexpr uint32_t ECG_PERIOD_US = (uint32_t)(1'000'000 / ECG_FS);
+constexpr uint32_t PPG_PERIOD_US = (uint32_t)(1'000'000 / FS);
+constexpr int BOTH_PPG_SHOW = (int)(ECG_GRAPH_SECONDS * FS);   // PPG samples shown next to the ECG window
 
 // =====================================================================
 //  PINS

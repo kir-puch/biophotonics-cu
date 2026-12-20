@@ -13,7 +13,12 @@ volatile bool sensorReady = false;
 volatile uint8_t ampIr  = LED_START_CURRENT;
 volatile uint8_t ampRed = LED_START_CURRENT;
 volatile uint16_t potRaw = 0;          // pot reading, taken on core 1 (one ADC, one core)
-volatile int sensorMode = DEFAULT_MODE;
+volatile int sensorMode = DEFAULT_MODE;   // set by core 0 from the rotary switch
+volatile bool deviceOn = true;            // red enable button
+volatile bool maxRunning = false;         // MAX30102 found and running (core 1)
+volatile bool expanderOk = false;         // MCP23017 answering (core 1)
+volatile uint8_t expInputs = 0xFF;        // last read of expander port A (inputs are active low)
+volatile uint8_t ledRequest = 0;          // expander port A LEDs wanted by core 0
 
 Arduino_DataBus *bus = new Arduino_RPiPicoSPI(TFT_DC, TFT_CS, TFT_SCK, TFT_MOSI, TFT_MISO, spi1);
 Arduino_GFX *gfx = new Arduino_ST7796(bus, TFT_RST, ROTATION, true /* IPS */);

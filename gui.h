@@ -151,34 +151,33 @@ void drawGraphPage(int st) {
 void drawConfigPage() {
   mainC->fillScreen(RGB565_BLACK);
   mainC->setTextSize(2);
-  char buf[40];
-  int y = 10;
-  auto line = [&](const char *text, uint16_t c) {
-    mainC->setTextColor(c);
-    mainC->setCursor(12, y);
-    mainC->print(text);
-    y += 22;
-  };
-  line("CONFIG (read-only)", colGreen());
-  y += 4;
-  if (sensorMode == MODE_ECG) {
-    line("MODE      ECG", colLine());
-    snprintf(buf, sizeof(buf), "RATE      %3.0f Hz", ECG_FS);                      line(buf, colLine());
-    snprintf(buf, sizeof(buf), "FILTER    %.1f-%.0f Hz", ECG_HP_HZ, ECG_LP_HZ);    line(buf, colLine());
-    snprintf(buf, sizeof(buf), "NOTCH     %.0f Hz %s", MAINS_HZ, ECG_NOTCH_ENABLED ? "ON" : "OFF"); line(buf, colLine());
-    snprintf(buf, sizeof(buf), "QRS BAND  %.0f-%.0f Hz", QRS_LOW_HZ, QRS_HIGH_HZ); line(buf, colLine());
-    snprintf(buf, sizeof(buf), "LEADS-OFF %s", USE_LEADS_OFF ? "ON" : "OFF");      line(buf, colLine());
-  } else {
-    line("MODE      PPG", colLine());
-    snprintf(buf, sizeof(buf), "LED IR    %4.1f mA", ampIr * 0.2f);                line(buf, colLine());
-    snprintf(buf, sizeof(buf), "LED RED   %4.1f mA", ampRed * 0.2f);               line(buf, colLine());
-    snprintf(buf, sizeof(buf), "RATE      %3.0f Hz", FS);                          line(buf, colLine());
-    snprintf(buf, sizeof(buf), "FILTER    %.1f-%.1f Hz", HP_CUTOFF_HZ, LP_CUTOFF_HZ); line(buf, colLine());
+  mainC->setTextColor(colGreen());
+  mainC->setCursor(14, 8);
+  mainC->print("SETTINGS");
+
+  char buf[24];
+  const int top = 36, rowH = 24;
+  for (int i = 0; i < S_COUNT; i++) {
+    const Setting &s = settings[i];
+    int y = top + i * rowH;
+    bool sel = i == cfgSel, edit = sel && cfgEdit;
+    if (edit)     mainC->fillRect(6, y - 5, MAIN_W - 12, rowH - 2, colGreen());
+    else if (sel) mainC->drawRect(6, y - 5, MAIN_W - 12, rowH - 2, colLine());
+
+    mainC->setTextColor(edit ? RGB565_BLACK : colLine());
+    mainC->setCursor(14, y);
+    mainC->print(s.name);
+
+    formatSetting(s, buf, sizeof(buf));
+    mainC->setTextColor(edit ? RGB565_BLACK : colAmber());
+    mainC->setCursor(MAIN_W - 16 - (int)strlen(buf) * 12, y);
+    mainC->print(buf);
   }
-  snprintf(buf, sizeof(buf), "BPM AVG   %d beats", BPM_WINDOW_BEATS);              line(buf, colLine());
-  snprintf(buf, sizeof(buf), "BRIGHT    %3d/255", uiLevel);                        line(buf, colLine());
-  snprintf(buf, sizeof(buf), "SPI       %ld MHz", SPI_SPEED / 1'000'000);          line(buf, colLine());
-  snprintf(buf, sizeof(buf), "FREE RAM  %d KB", rp2040.getFreeHeap() / 1024);      line(buf, colLine());
+
+  mainC->setTextSize(1);
+  mainC->setTextColor(colDim());
+  mainC->setCursor(14, MAIN_H - 14);
+  mainC->print(cfgEdit ? "TURN: change value   PRESS: done" : "TURN: choose   PRESS: edit   (reset on unplug)");
   mainC->flush();
 }
 

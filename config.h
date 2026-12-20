@@ -17,7 +17,7 @@ constexpr bool  ECG_NOTCH_ENABLED    = true;
 constexpr float MAINS_HZ             = 50.0f;   // mains hum frequency (50 Hz; 60 in the Americas)
 constexpr float NOTCH_Q              = 10.0f;   // notch sharpness: higher = narrower
 constexpr bool  ECG_INVERT           = false;   // set true if the R spikes point down
-constexpr bool  USE_LEADS_OFF        = true;   // false: ignore the electrode-off pins (held/dry contacts) !!!!!!!!!!!
+constexpr bool  USE_LEADS_OFF        = false;   // false: ignore the electrode-off pins (held/dry contacts)
 constexpr float QRS_LOW_HZ           = 5.0f;    // band used only for beat detection
 constexpr float QRS_HIGH_HZ          = 15.0f;
 constexpr float QRS_WINDOW_S         = 0.15f;   // energy averaging window (~ width of a heartbeat spike)
@@ -28,6 +28,13 @@ constexpr float ECG_SEARCHBACK_AFTER = 1.66f;   // no beat by 1.66x expected -> 
 constexpr float ECG_MIN_BPM          = 30;
 constexpr float ECG_MAX_BPM          = 220;
 constexpr float ECG_R_SEARCH_S       = 0.25f;   // how far back to look for the R spike to mark
+// --- "sharp spikes only" check: every beat must be a tall, narrow R spike ---
+constexpr bool  ECG_SPIKE_CHECK      = true;
+constexpr float SPIKE_SIDE_S         = 0.04f;   // look this far either side of the spike...
+constexpr float SPIKE_DROP           = 0.5f;    // ...the trace must fall by >= half the spike height (T waves are too wide)
+constexpr float SPIKE_AMP_FRACTION   = 0.5f;    // spike must be >= half the height of recent spikes
+constexpr float SPIKE_AMP_HALF_LIFE_S = 4.0f;   // remembered spike height fades, so it adapts if the signal gets weaker
+constexpr bool  ECG_SEARCHBACK       = false;   // false: never "fill in" a missed beat from a weaker candidate
 constexpr int   ADC_CLIP_LO          = 20;      // raw ADC near the rails = clipped
 constexpr int   ADC_CLIP_HI          = 4075;
 constexpr float ECG_GRAPH_SECONDS    = 1.5f;    // shorter window = wider spikes on screen
@@ -96,11 +103,33 @@ constexpr int   MIN_BRIGHTNESS   = 40;
 constexpr int   BEAT_FLASH_MS    = 150;    // heart dot on the STATS page
 
 // --- controls ---
-constexpr int PAGE_SWITCH[3] = {6, 7, 8};  // rotary switch positions: STATS, GRAPH, CONFIG (centre pin to GND)
+constexpr int SENSOR_SWITCH[3] = {6, 7, 8};             // rotary switch positions (centre pin to GND)
+constexpr int SWITCH_MODES[3]  = {MODE_ECG, MODE_PPG, MODE_ECG};  // what each position selects (3rd = spare, for OPT101 later)
 constexpr int DEBOUNCE_MS    = 30;
-constexpr int TOGGLE_PIN     = 2;          // latching button (not assigned a function yet)
+constexpr int PAGE_BTN[3]    = {16, 17, 18};  // green buttons STATS / GRAPH / CONFIG on the Pico (other side to GND)
+constexpr int TOGGLE_PIN     = 2;          // red latching button = enable (pressed = on)
 constexpr int BEAT_LED_PIN   = 3;          // the toggle button's LED, blinks on each heartbeat
 constexpr int BEAT_LED_MS    = 100;
+constexpr int ENC_STEPS_PER_DETENT = 4;    // 4 for most EC11; set 2 if one click moves two rows
+constexpr bool ENC_REVERSE   = false;      // set true if turning right moves up
+
+// --- MCP23017 expander (same I2C bus as the MAX30102) ---
+constexpr uint8_t MCP_ADDR       = 0x20;   // A0-A2 to GND
+// everything on the expander is on port A
+constexpr int  EXP_ENC_B_BIT     = 4;      // GPA4 = encoder S1
+constexpr int  EXP_ENC_A_BIT     = 3;      // GPA3 = encoder S2
+constexpr int  EXP_ENC_KEY_BIT   = 2;      // GPA2 = encoder KEY
+constexpr int  EXP_LED_BIT[3]    = {7, 6, 5};  // GPA7/6/5 = LEDs of the STATS / GRAPH / CONFIG buttons
+constexpr bool EXP_LED_ACTIVE_LOW = false; // true if the LEDs go 3V3 -> LED -> resistor -> pin (pin LOW = on)
+constexpr uint32_t EXP_POLL_US   = 2000;   // read the expander inputs every 2 ms
+constexpr uint32_t I2C_HZ        = 400'000;
+
+// --- buzzer (passive, PWM) ---
+constexpr int  BUZZER_PIN        = 20;
+constexpr bool BUZZER_ACTIVE_LOW = false;  // true if it clicks/stays silent wrongly: module with a PNP transistor
+constexpr int  BEEP_HZ           = 2000;
+constexpr int  BEEP_MS           = 40;
+constexpr bool BEEP_DEFAULT      = true;   // beep on every heartbeat (also switchable on the CONFIG page)
 
 // --- derived: don't edit ---
 constexpr int HIST             = (int)(GRAPH_SECONDS * FS);
@@ -113,6 +142,7 @@ constexpr int ECG_MWI_N        = (int)(QRS_WINDOW_S * ECG_FS);
 constexpr int ECG_MIN_INTERVAL = (int)(ECG_FS * 60 / ECG_MAX_BPM);
 constexpr int ECG_MAX_INTERVAL = (int)(ECG_FS * 60 / ECG_MIN_BPM);
 constexpr int ECG_R_SEARCH     = (int)(ECG_R_SEARCH_S * ECG_FS);
+constexpr int SPIKE_SIDE       = (int)(SPIKE_SIDE_S * ECG_FS);
 constexpr int ECG_LEARN_N      = (int)(ECG_LEARN_S * ECG_FS);
 constexpr uint32_t ECG_PERIOD_US = (uint32_t)(1'000'000 / ECG_FS);
 
@@ -150,5 +180,5 @@ constexpr int ST_OK = 0, ST_MEAS = 1, ST_FINGER = 2, ST_SAT = 3, ST_LOST = 4, ST
               ST_LEADS = 6, ST_CLIP = 7;
 const char *const STATUS_SHORT[8] = {"OK", "MEAS.", "FINGER", "SAT", "LOST", "WAIT", "LEADS", "CLIP"};
 const char *const STATUS_LONG[8]  = {"", "measuring...", "place finger", "saturated: press closer",
-                                     "sensor lost", "waiting for sensor", "attach electrodes",
+                                     "sensor lost", "connect sensor", "attach electrodes",
                                      "signal clipped"};

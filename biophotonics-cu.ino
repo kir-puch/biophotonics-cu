@@ -7,15 +7,16 @@
 //  function-declaration step mis-handled the multi-.ino version.)
 //
 //    config.h   all adjustable parameters, pins, layout
+//    settings.h values changeable on the CONFIG page (encoder)
 //    shared.h   data shared between the cores, display objects, colours
 //    dsp.h      filters, rolling median, heart-rate tracker
 //    ppg.h      MAX30102 (PPG) processing
 //    ecg.h      AD8232 (ECG) processing
 //    status.h   UI state and status logic
 //    gui.h      all drawing
-//    input.h    rotary page switch
+//    input.h    sensor switch, page buttons, encoder, buzzer
 //    core0.h    setup() / loop(): processing + UI
-//    core1.h    setup1() / loop1(): sensor sampling
+//    core1.h    setup1() / loop1(): sensors, ADC and I2C (MAX30102, MCP23017)
 // =====================================================================
 
 #include <Wire.h>
@@ -27,6 +28,7 @@
 #include <algorithm>
 
 #include "config.h"
+#include "settings.h"
 #include "shared.h"
 #include "dsp.h"
 #include "ppg.h"

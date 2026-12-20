@@ -6,12 +6,19 @@
 void setup() {
   queue_init(&sampleQueue, sizeof(Sample), 64);
   queue_init(&ecgQueue, sizeof(EcgSample), 128);     // ~0.5 s of ECG
-  queueReady = true;
+  for (int i = 0; i < 3; i++) pinMode(SENSOR_SWITCH[i], INPUT_PULLUP);
+  delay(5);
+  int m = readSensorSwitchRaw();                     // start in whatever mode the knob is on
+  if (m >= 0) sensorMode = m;
+  queueReady = true;                                 // lets core 1 start
 
   Serial.begin(115200);
-  for (int i = 0; i < 3; i++) pinMode(PAGE_SWITCH[i], INPUT_PULLUP);
   pinMode(TOGGLE_PIN, INPUT_PULLUP);
+  for (int i = 0; i < 3; i++) pinMode(PAGE_BTN[i], INPUT_PULLUP);
   pinMode(BEAT_LED_PIN, OUTPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+  analogWriteFreq(BEEP_HZ);
+  buzzerIdle();
   gpio_set_drive_strength(BEAT_LED_PIN, GPIO_DRIVE_STRENGTH_12MA);   // brighter LED from the pin
 
   pinMode(TFT_BL, OUTPUT);
@@ -35,16 +42,21 @@ void loop() {
   // 0. enable button (red, latching): released = everything dark, pressed = running
   static bool wasOn = true;
   bool on = digitalRead(TOGGLE_PIN) == LOW;
+  deviceOn = on;
   if (!on) {
     if (wasOn) {                                   // just switched off
       wasOn = false;
       digitalWrite(BEAT_LED_PIN, LOW);
+      buzzerIdle();
       digitalWrite(TFT_BL, LOW);
       gfx->fillScreen(RGB565_BLACK);
     }
     EcgSample e; Sample s;                         // throw away incoming samples
     while (queue_try_remove(&ecgQueue, &e)) { }
     while (queue_try_remove(&sampleQueue, &s)) { }
+    pollEncoder(); pollEncoderButton();           // ignore the knob while off
+    pollPageButtons();
+    pollSensorSwitch();                            // keep the mode current; reset happens on power-on
     return;
   }
   if (!wasOn) {                                    // just switched back on
@@ -66,10 +78,21 @@ void loop() {
     mainDirty = sideDirty = barDirty = cornerDirty = true;
   }
 
-  // 2. page switch
-  if (pollPageSwitch()) mainDirty = barDirty = true;
+  // 2. controls
+  if (pollSensorSwitch()) {                        // ECG <-> PPG: start both pipelines fresh
+    EcgSample e; Sample s;
+    while (queue_try_remove(&ecgQueue, &e)) { }
+    while (queue_try_remove(&sampleQueue, &s)) { }
+    ecgReset(); ppgReset();
+    lastDataMs = millis();
+    mainDirty = sideDirty = true;
+  }
+  if (pollPageButtons()) mainDirty = barDirty = true;
+  if (handleEncoder()) mainDirty = true;
+  ledRequest = 1 << EXP_LED_BIT[page];             // light the active page's button
 
   // 3. process samples
+  bool newBeat = false;
   if (sensorMode == MODE_ECG) {
     EcgSample e;
     while (queue_try_remove(&ecgQueue, &e)) {
@@ -80,10 +103,10 @@ void loop() {
 
       float disp, mwi;
       ecgProc.process(e.v, disp, mwi);
-      if (ECG_INVERT) disp = -disp;
+      if (cfgOn(S_INVERT)) disp = -disp;
       pushEcg(disp);
-      int off = ecgOnSample(mwi);
-      if (off >= 0) { markRPeak(off); lastBeatMs = millis(); }
+      int r = ecgOnSample(mwi);
+      if (r >= 0) { ecgPeak[r] = true; lastBeatMs = millis(); newBeat = true; }
       Serial.printf("ecg:%.1f\n", disp);
     }
   } else {
@@ -102,6 +125,7 @@ void loop() {
         int idx = (int)filled - 1 - mark;
         if (idx >= 0) peakHist[idx] = true;
         lastBeatMs = millis();
+        newBeat = true;
       }
     }
   }
@@ -110,8 +134,12 @@ void loop() {
   static int lastSt = -1;
   if (st != lastSt) { lastSt = st; sideDirty = true; }
 
+  // beep on each beat, once the reading is valid
+  if (newBeat && st == ST_OK && cfgOn(S_BEEP)) beepStart();
+  beepService();
+
   // beat LED on the toggle button
-  digitalWrite(BEAT_LED_PIN, (st == ST_OK && millis() - lastBeatMs < (uint32_t)BEAT_LED_MS) ? HIGH : LOW);
+  digitalWrite(BEAT_LED_PIN, (cfgOn(S_LED) && st == ST_OK && millis() - lastBeatMs < (uint32_t)BEAT_LED_MS) ? HIGH : LOW);
 
   // 4. redraw what's due
   uint32_t now = millis();
